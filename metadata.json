@@ -1,0 +1,6 @@
+{
+  "name": "Quoridor",
+  "description": "Türkçe arayüzlü, yerel stratejik yapay zekâlı ve gerçek zamanlı çevrimiçi çok oyunculu 9×9 Quoridor strateji masa oyunu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

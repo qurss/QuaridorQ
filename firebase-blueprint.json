@@ -1,0 +1,209 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated player profile, rating summary, achievements, and synced preferences (no raw email PII).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "usernameLower": { "type": "string" },
+        "avatarId": { "type": "string" },
+        "bio": { "type": "string" },
+        "elo": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "losses": { "type": "integer" },
+        "streak": { "type": "integer" },
+        "weeklyDelta": { "type": "integer" },
+        "league": { "type": "string" },
+        "achievements": { "type": "array" },
+        "boardThemeId": { "type": "string" },
+        "uiThemeMode": { "type": "string" },
+        "pawnStyleId": { "type": "string" },
+        "wallStyleId": { "type": "string" },
+        "soundEnabled": { "type": "boolean" },
+        "publicProfileVisible": { "type": "boolean" },
+        "allowFriendInvites": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "username", "usernameLower", "elo", "wins", "losses", "streak", "league", "createdAt", "updatedAt"]
+    },
+    "UsernameLock": {
+      "title": "UsernameLock",
+      "description": "Unique lowercase username reservation document.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "createdAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public competitive ranking snapshot without PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "avatarId": { "type": "string" },
+        "elo": { "type": "integer" },
+        "weeklyDelta": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "losses": { "type": "integer" },
+        "streak": { "type": "integer" },
+        "league": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "elo", "wins", "losses", "league", "updatedAt"]
+    },
+    "FriendRecord": {
+      "title": "FriendRecord",
+      "description": "Saved friend entry scoped under the owner user.",
+      "type": "object",
+      "properties": {
+        "friendUid": { "type": "string" },
+        "username": { "type": "string" },
+        "avatarId": { "type": "string" },
+        "elo": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["friendUid", "username", "elo", "createdAt"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Pending friend request between two signed-in users.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string" },
+        "fromUsername": { "type": "string" },
+        "toUid": { "type": "string" },
+        "toUsername": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUid", "fromUsername", "toUid", "status", "createdAt", "updatedAt"]
+    },
+    "MatchmakingTicket": {
+      "title": "MatchmakingTicket",
+      "description": "Real-time matchmaking queue entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "elo": { "type": "integer" },
+        "playerCount": { "type": "integer" },
+        "ranked": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["waiting", "matched", "cancelled"] },
+        "matchId": { "type": "string" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "elo", "playerCount", "ranked", "status", "joinedAt", "updatedAt"]
+    },
+    "PrivateRoom": {
+      "title": "PrivateRoom",
+      "description": "Private lobby room with 6-character code, settings, and ready states.",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string" },
+        "hostUid": { "type": "string" },
+        "playerCount": { "type": "integer" },
+        "ranked": { "type": "boolean" },
+        "allowUndo": { "type": "boolean" },
+        "turnTimeSec": { "type": "integer" },
+        "status": { "type": "string", "enum": ["waiting", "started", "closed"] },
+        "memberUids": { "type": "array" },
+        "memberNames": { "type": "object" },
+        "memberReady": { "type": "object" },
+        "matchId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomCode", "hostUid", "playerCount", "ranked", "allowUndo", "turnTimeSec", "status", "memberUids", "createdAt", "updatedAt"]
+    },
+    "RoomInvite": {
+      "title": "RoomInvite",
+      "description": "Private room invitation sent to a friend.",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string" },
+        "fromUid": { "type": "string" },
+        "fromUsername": { "type": "string" },
+        "toUid": { "type": "string" },
+        "playerCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomCode", "fromUid", "fromUsername", "toUid", "playerCount", "status", "createdAt", "updatedAt"]
+    },
+    "OnlineMatch": {
+      "title": "OnlineMatch",
+      "description": "Real-time authoritative 2P or 4P Quoridor match state.",
+      "type": "object",
+      "properties": {
+        "playerUids": { "type": "array" },
+        "playerNames": { "type": "array" },
+        "playerElos": { "type": "array" },
+        "playerCount": { "type": "integer" },
+        "ranked": { "type": "boolean" },
+        "allowUndo": { "type": "boolean" },
+        "turnTimeSec": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "finished", "abandoned"] },
+        "currentTurnIndex": { "type": "integer" },
+        "moveNumber": { "type": "integer" },
+        "moves": { "type": "array" },
+        "resignedUids": { "type": "array" },
+        "winnerUid": { "type": "string" },
+        "undoRequesterUid": { "type": "string" },
+        "undoStatus": { "type": "string", "enum": ["none", "pending", "accepted", "declined"] },
+        "lastHeartbeatMs": { "type": "object" },
+        "eloProcessed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["playerUids", "playerNames", "playerCount", "ranked", "allowUndo", "turnTimeSec", "status", "currentTurnIndex", "moveNumber", "moves", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile, rating stats, achievements, and synced settings."
+    },
+    "/usernames/{usernameLower}": {
+      "schema": { "$ref": "#/entities/UsernameLock" },
+      "description": "Unique lowercase username reservation mapping."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public competitive leaderboard entries."
+    },
+    "/users/{userId}/friends/{friendId}": {
+      "schema": { "$ref": "#/entities/FriendRecord" },
+      "description": "Owner's saved friends list."
+    },
+    "/friendRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "Friend request workflow records."
+    },
+    "/matchmakingQueue/{queueUid}": {
+      "schema": { "$ref": "#/entities/MatchmakingTicket" },
+      "description": "Active matchmaking queue tickets."
+    },
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/PrivateRoom" },
+      "description": "Private lobby rooms keyed by 6-character code."
+    },
+    "/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/RoomInvite" },
+      "description": "Room invites between friends."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/OnlineMatch" },
+      "description": "Real-time Quoridor match state and move log."
+    }
+  }
+}
