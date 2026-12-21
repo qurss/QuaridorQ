@@ -9,13 +9,12 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.example.data.FirebaseGuard
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-import com.google.firebase.Firebase
 import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -39,15 +38,32 @@ private fun resolveWebClientId(context: Context): String? {
     }
 }
 
+fun safeCreateCredentialManager(context: Context): CredentialManager? {
+    return try {
+        CredentialManager.create(context)
+    } catch (e: Exception) {
+        Log.w("Auth", "CredentialManager oluşturulamadı: ${e.message}")
+        null
+    }
+}
+
 fun attemptSilentGoogleSignIn(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     scope: CoroutineScope,
     onSuccess: () -> Unit,
     onUnauthenticated: () -> Unit
 ) {
-    if (Firebase.auth.currentUser != null) {
+    val auth = FirebaseGuard.safeAuth(context) ?: run {
+        onUnauthenticated()
+        return
+    }
+    if (auth.currentUser != null) {
         onSuccess()
+        return
+    }
+    if (credentialManager == null) {
+        onUnauthenticated()
         return
     }
     val activity = context.findActivity() ?: run {
@@ -72,7 +88,7 @@ fun attemptSilentGoogleSignIn(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onSuccess()
             } else {
                 onUnauthenticated()
@@ -87,12 +103,20 @@ fun attemptSilentGoogleSignIn(
 
 fun launchGoogleSignIn(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     scope: CoroutineScope,
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     onCancelled: () -> Unit
 ) {
+    val auth = FirebaseGuard.safeAuth(context) ?: run {
+        onError(FirebaseGuard.UNAVAILABLE_MESSAGE)
+        return
+    }
+    if (credentialManager == null) {
+        onError("Bu cihazda Google Giriş servisi kullanılamıyor. Misafir olarak oynayabilirsiniz.")
+        return
+    }
     val activity = context.findActivity() ?: run {
         onError("Giriş penceresi açılamadı (geçerli ekran bağlamı bulunamadı).")
         return
@@ -111,7 +135,7 @@ fun launchGoogleSignIn(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onSuccess()
             } else {
                 onError("Beklenmeyen kimlik doğrulama yanıtı alındı.")
@@ -129,7 +153,7 @@ fun launchGoogleSignIn(
 }
 
 fun signOutGoogle(
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     scope: CoroutineScope,
     onBeforeSignOut: suspend () -> Unit = {},
     onComplete: () -> Unit = {}
@@ -142,11 +166,11 @@ fun signOutGoogle(
                 Log.w("Auth", "Cleanup before sign-out failed: ${e.message}")
             }
             try {
-                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                credentialManager?.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                FirebaseGuard.safeAuth()?.signOut()
                 onComplete()
             }
         }

@@ -414,6 +414,7 @@ fun SettingsScreen(
     settings: UserSettingsEntity,
     onUpdateSettings: ((UserSettingsEntity) -> UserSettingsEntity) -> Unit,
     onApplyLookPreset: (CustomizationCatalog.CuratedLookPreset) -> Unit,
+    onTestSound: () -> Unit = {},
     onClearHistory: () -> Unit
 ) {
     LazyColumn(
@@ -653,12 +654,37 @@ fun SettingsScreen(
             SettingsSectionCard(title = "Ses ve Oynanış") {
                 ToggleRow("Ses Efektleri", settings.soundEnabled) { v -> onUpdateSettings { it.copy(soundEnabled = v) } }
                 if (settings.soundEnabled) {
-                    Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Ses Seviyesi: ${(settings.soundVolume * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
                         Slider(
                             value = settings.soundVolume,
                             onValueChange = { v -> onUpdateSettings { it.copy(soundVolume = v) } }
                         )
+                        Text("Ses Teması", style = MaterialTheme.typography.labelLarge)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            com.example.audio.SoundTheme.entries.forEach { theme ->
+                                FilterChip(
+                                    selected = settings.soundThemeId == theme.id,
+                                    onClick = {
+                                        onUpdateSettings { it.copy(soundThemeId = theme.id) }
+                                        onTestSound()
+                                    },
+                                    label = { Text(theme.labelTr) },
+                                    modifier = Modifier.testTag("sound_theme_${theme.id.lowercase()}")
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onTestSound,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("test_sound_button")
+                        ) {
+                            Text("Sesi Test Et")
+                        }
                     }
                 }
                 ToggleRow("Titreşim Geri Bildirimi", settings.hapticsEnabled) { v -> onUpdateSettings { it.copy(hapticsEnabled = v) } }

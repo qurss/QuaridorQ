@@ -111,7 +111,8 @@ fun GameScreen(
     onPlayAgain: () -> Unit,
     onToggleFlipBoard: () -> Unit,
     onToggleSound: () -> Unit,
-    onTogglePathHint: () -> Unit
+    onTogglePathHint: () -> Unit,
+    onEmote: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -622,6 +623,7 @@ fun GameScreen(
                                 modifier = Modifier.clickable {
                                     activeEmoteText = emote.labelTr
                                     showEmoteBar = false
+                                    onEmote()
                                 }
                             ) {
                                 Text(

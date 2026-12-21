@@ -244,7 +244,7 @@ fun GoogleSignInButton(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember { CredentialManager.create(context) }
+    val credentialManager = remember { com.example.auth.safeCreateCredentialManager(context) }
     var isLoading by remember { mutableStateOf(false) }
 
     Button(

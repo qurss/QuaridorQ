@@ -1,7 +1,6 @@
 package com.example.data
 
 import android.util.Log
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
@@ -26,11 +25,7 @@ fun handleFirestoreError(
         ?: causes.firstOrNull { it !is CancellationException }
         ?: exception
 
-    val auth = try {
-        FirebaseAuth.getInstance()
-    } catch (_: Exception) {
-        null
-    }
+    val auth = FirebaseGuard.safeAuth()
     val currentUser = auth?.currentUser
 
     val providerInfoList = currentUser?.providerData?.map { provider ->

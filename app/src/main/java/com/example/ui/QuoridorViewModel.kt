@@ -39,9 +39,8 @@ import com.example.game.Wall
 import com.example.game.WallOrientation
 import com.example.game.WallValidationResult
 import com.example.game.turkishMessage
+import com.example.data.FirebaseGuard
 import com.example.ui.components.InputMode
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -132,7 +131,7 @@ class QuoridorViewModel(
     val localMatches: StateFlow<List<LocalMatchEntity>> = localRepo.recentMatches
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    private val _currentUserId = MutableStateFlow<String?>(Firebase.auth.currentUser?.uid)
+    private val _currentUserId = MutableStateFlow<String?>(FirebaseGuard.safeAuth()?.currentUser?.uid)
     val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
 
     private val _userProfile = MutableStateFlow<UserProfile?>(null)
@@ -191,6 +190,7 @@ class QuoridorViewModel(
                 soundManager.soundEnabled = resolved.soundEnabled
                 soundManager.soundVolume = resolved.soundVolume
                 soundManager.hapticsEnabled = resolved.hapticsEnabled
+                soundManager.soundThemeId = resolved.soundThemeId
             }
         }
         viewModelScope.launch {
@@ -389,12 +389,21 @@ class QuoridorViewModel(
         soundManager.soundEnabled = updated.soundEnabled
         soundManager.soundVolume = updated.soundVolume
         soundManager.hapticsEnabled = updated.hapticsEnabled
+        soundManager.soundThemeId = updated.soundThemeId
         viewModelScope.launch {
             localRepo.saveSettings(updated)
             if (!_currentUserId.value.isNullOrBlank()) {
                 cloudRepo.syncPreferencesToCloud(updated)
             }
         }
+    }
+
+    fun testSoundPreview() {
+        soundManager.playTestPreview()
+    }
+
+    fun onEmotePlayed() {
+        soundManager.playEmote()
     }
 
     fun clearLocalHistory() {
@@ -518,7 +527,7 @@ class QuoridorViewModel(
                 dailyQuestClaimedCsv = DailyQuestCatalog.encodeClaimed(claimedSet + questId)
             )
             localRepo.saveSettings(updated)
-            soundManager.playVictory()
+            soundManager.playUnlock()
             if (nextLevel > prevLevel) {
                 showMessage("+${def.rewardXp} XP! Tebrikler, Seviye $nextLevel oldunuz!")
             } else {
@@ -549,7 +558,7 @@ class QuoridorViewModel(
             localRepo.saveSettings(updated)
             val nextCosm = currentCosmeticProgress(updated, _userProfile.value)
             val unlockedCosm = CosmeticsCatalog.newlyUnlockedTitles(prevCosm, nextCosm)
-            soundManager.playVictory()
+            soundManager.playUnlock()
             if (unlockedCosm.isNotEmpty()) {
                 showMessage("Bulmaca çözüldü! +$xpGain XP • Açıldı: ${unlockedCosm.joinToString(", ")}")
             } else if (firstTime) {
@@ -586,6 +595,7 @@ class QuoridorViewModel(
             tournamentRoundLabel = round.titleTr
         )
         _overlayScreen.value = AppOverlayScreen.ActiveGame
+        soundManager.playMatchStart()
         startTurnTimer()
     }
 
@@ -817,6 +827,7 @@ class QuoridorViewModel(
             allowUndo = true
         )
         _overlayScreen.value = AppOverlayScreen.ActiveGame
+        soundManager.playMatchStart()
         startTurnTimer()
     }
 
@@ -839,6 +850,7 @@ class QuoridorViewModel(
             allowUndo = true
         )
         _overlayScreen.value = AppOverlayScreen.ActiveGame
+        soundManager.playMatchStart()
         startTurnTimer()
     }
 
@@ -886,6 +898,7 @@ class QuoridorViewModel(
             lastCustomVsAi = vsAi
         )
         _overlayScreen.value = AppOverlayScreen.ActiveGame
+        soundManager.playMatchStart()
         if (vsAi && initial.currentPlayerIndex in bots) {
             triggerAiTurn()
         } else {
@@ -1051,7 +1064,7 @@ class QuoridorViewModel(
     // --- Interactive Controls ---
 
     fun setInputMode(mode: InputMode) {
-        soundManager.playButtonClick()
+        soundManager.playModeSwitch()
         _gameUi.update {
             it.copy(
                 inputMode = mode,
@@ -1063,7 +1076,7 @@ class QuoridorViewModel(
     }
 
     fun toggleWallOrientation() {
-        soundManager.playButtonClick()
+        soundManager.playWallRotate()
         _gameUi.update { cur ->
             val nextOrient = cur.wallOrientation.toggled()
             val updatedPreview = cur.previewWall?.copy(orientation = nextOrient)
@@ -1215,7 +1228,7 @@ class QuoridorViewModel(
             ui.gameState.playerCount
         } else 1
         val reverted = QuoridorEngine.undoMoves(ui.gameState, steps, ui.botIndices)
-        soundManager.playButtonClick()
+        soundManager.playUndo()
         _gameUi.update {
             it.copy(
                 gameState = reverted,
@@ -1332,7 +1345,7 @@ class QuoridorViewModel(
             soundManager.playInvalidMove()
             _gameUi.update { it.copy(statusBanner = err.message ?: "Geçersiz hamle") }
         }.onSuccess { nextState ->
-            if (move is QuoridorMove.PlaceWall) soundManager.playWallPlace() else soundManager.playPawnMove()
+            playMoveSound(ui.gameState, move)
             val now = System.currentTimeMillis()
             val nextValid = if (!nextState.isFinished && nextState.currentPlayerIndex !in ui.botIndices) {
                 QuoridorEngine.getValidPawnMoves(nextState, nextState.currentPlayerIndex)
@@ -1381,7 +1394,7 @@ class QuoridorViewModel(
             val elapsed = System.currentTimeMillis() - moveStart
             val nextResult = QuoridorEngine.applyMove(ui.gameState, chosen, elapsed)
             nextResult.onSuccess { nextState ->
-                if (chosen is QuoridorMove.PlaceWall) soundManager.playWallPlace() else soundManager.playPawnMove()
+                playMoveSound(ui.gameState, chosen)
                 val nextValid = if (!nextState.isFinished && nextState.currentPlayerIndex !in ui.botIndices) {
                     QuoridorEngine.getValidPawnMoves(nextState, nextState.currentPlayerIndex)
                 } else emptyList()
@@ -1422,12 +1435,26 @@ class QuoridorViewModel(
                 if (cur.gameState.isFinished || cur.isAnalyzingReplay) break
                 val nextSec = (cur.remainingTurnSec - 1).coerceAtLeast(0)
                 _gameUi.update { it.copy(remainingTurnSec = nextSec) }
+                if (nextSec in 1..10 && isHumanTurn(cur)) {
+                    soundManager.playLowTimeTick(nextSec)
+                }
                 if (nextSec == 0 && (cur.mode == GameMode.AI || cur.mode == GameMode.TOURNAMENT || cur.mode == GameMode.CUSTOM) && cur.gameState.currentPlayerIndex !in cur.botIndices) {
                     showMessage("Süre doldu! Otomatik en iyi güvenli hamle uygulandı.")
                     val fallback = QuoridorEngine.getValidPawnMoves(cur.gameState).firstOrNull()
                     if (fallback != null) executeMove(QuoridorMove.PawnMove(fallback))
                     break
                 }
+            }
+        }
+    }
+
+    private fun playMoveSound(prevState: QuoridorGameState, move: QuoridorMove) {
+        when (move) {
+            is QuoridorMove.PlaceWall -> soundManager.playWallPlace()
+            is QuoridorMove.PawnMove -> {
+                val from = prevState.currentPlayer.position
+                val dist = kotlin.math.abs(move.target.row - from.row) + kotlin.math.abs(move.target.col - from.col)
+                if (dist >= 2) soundManager.playJumpMove() else soundManager.playPawnMove()
             }
         }
     }

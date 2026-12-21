@@ -36,7 +36,9 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.auth.attemptSilentGoogleSignIn
+import com.example.auth.safeCreateCredentialManager
 import com.example.auth.signOutGoogle
+import com.example.data.FirebaseGuard
 import com.example.game.AiDifficulty
 import com.example.ui.AppOverlayScreen
 import com.example.ui.MainTab
@@ -59,9 +61,7 @@ import com.example.ui.screens.SocialScreen
 import com.example.ui.screens.TournamentCupScreen
 import com.example.ui.screens.TutorialScreen
 import com.example.ui.theme.QuoridorTheme
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
 fun QuoridorRootApp(vm: QuoridorViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember { CredentialManager.create(context) }
+    val credentialManager = remember { safeCreateCredentialManager(context) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val showEntry by vm.showEntryScreen.collectAsStateWithLifecycle()
@@ -112,12 +112,13 @@ fun QuoridorRootApp(vm: QuoridorViewModel) {
 
     // Observe Firebase Auth state & silently restore previously authorized Google session
     DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            val user = auth.currentUser
+        val auth = FirebaseGuard.safeAuth(context)
+        val listener = FirebaseAuth.AuthStateListener { a ->
+            val user = a.currentUser
             vm.onAuthStateChanged(user?.uid, user?.displayName)
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        auth?.addAuthStateListener(listener)
+        onDispose { auth?.removeAuthStateListener(listener) }
     }
 
     LaunchedEffect(Unit) {
@@ -126,7 +127,7 @@ fun QuoridorRootApp(vm: QuoridorViewModel) {
             credentialManager = credentialManager,
             scope = scope,
             onSuccess = {
-                val u = Firebase.auth.currentUser
+                val u = FirebaseGuard.safeAuth(context)?.currentUser
                 vm.onAuthStateChanged(u?.uid, u?.displayName)
             },
             onUnauthenticated = {}
@@ -141,7 +142,7 @@ fun QuoridorRootApp(vm: QuoridorViewModel) {
     }
 
     val onAuthSuccess: () -> Unit = {
-        val u = Firebase.auth.currentUser
+        val u = FirebaseGuard.safeAuth(context)?.currentUser
         vm.onAuthStateChanged(u?.uid, u?.displayName)
         vm.enterLobby()
         vm.showMessage("Google hesabınızla giriş yapıldı.")
@@ -342,7 +343,8 @@ fun QuoridorRootApp(vm: QuoridorViewModel) {
                                 },
                                 onToggleFlipBoard = { vm.toggleBoardFlip() },
                                 onToggleSound = { vm.toggleSoundMuted() },
-                                onTogglePathHint = { vm.toggleShortestPathHint() }
+                                onTogglePathHint = { vm.toggleShortestPathHint() },
+                                onEmote = { vm.onEmotePlayed() }
                             )
                         }
                         AppOverlayScreen.None -> {
@@ -436,6 +438,7 @@ fun QuoridorRootApp(vm: QuoridorViewModel) {
                                     settings = settings,
                                     onUpdateSettings = { vm.updateSettings(it) },
                                     onApplyLookPreset = { vm.applyLookPreset(it) },
+                                    onTestSound = { vm.testSoundPreview() },
                                     onClearHistory = { vm.clearLocalHistory() }
                                 )
                             }

@@ -6,8 +6,7 @@ import com.example.game.EloSystem
 import com.example.game.LeagueTier
 import com.example.game.QuoridorEngine
 import com.example.game.QuoridorMove
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -23,22 +22,36 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.security.SecureRandom
 
-class FirestoreRepository(private val db: FirebaseFirestore) {
+class FirestoreRepository(
+    private val dbOrNull: FirebaseFirestore?,
+    private val authOrNull: FirebaseAuth? = null
+) {
 
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        dbOrNull = FirebaseGuard.safeFirestore(context),
+        authOrNull = FirebaseGuard.safeAuth(context)
     )
 
-    private val auth = Firebase.auth
+    val isAvailable: Boolean get() = dbOrNull != null && authOrNull != null
+
+    private val db: FirebaseFirestore
+        get() = dbOrNull ?: throw IllegalStateException(FirebaseGuard.UNAVAILABLE_MESSAGE)
+
+    private val auth: FirebaseAuth?
+        get() = authOrNull ?: FirebaseGuard.safeAuth()
+
     private val rng = SecureRandom()
 
-    private fun requireUserId(): String =
-        auth.currentUser?.uid
+    private fun requireUserId(): String {
+        if (dbOrNull == null) throw IllegalStateException(FirebaseGuard.UNAVAILABLE_MESSAGE)
+        return auth?.currentUser?.uid
             ?: throw IllegalStateException("Bu işlem için Google hesabınızla giriş yapmalısınız.")
+    }
 
-    private fun currentUserIdOrNull(): String? = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+    private fun currentUserIdOrNull(): String? {
+        if (dbOrNull == null) return null
+        return auth?.currentUser?.uid?.takeIf { it.isNotBlank() }
+    }
 
     private fun sanitizeUsername(raw: String): String {
         val cleaned = raw.trim().filter { it.isLetterOrDigit() || it == '_' || it == '-' || it == ' ' }
@@ -264,7 +277,10 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     // --- Leaderboard ---
 
     fun observeLeaderboard(weeklyMode: Boolean = false): Flow<List<LeaderboardEntry>> = flow {
-        requireUserId()
+        if (dbOrNull == null || currentUserIdOrNull() == null) {
+            emit(emptyList())
+            return@flow
+        }
         val sortField = if (weeklyMode) "weeklyDelta" else "elo"
         emitAll(
             db.collection("leaderboard")
@@ -519,6 +535,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         if (!code.matches(Regex("^[A-Z0-9]{6}$"))) {
             return Result.failure(IllegalArgumentException("Oda kodu 6 haneli harf ve rakamlardan oluşmalıdır."))
         }
+        if (dbOrNull == null) return Result.failure(IllegalStateException(FirebaseGuard.UNAVAILABLE_MESSAGE))
         val roomRef = db.collection("rooms").document(code)
         return try {
             val uid = requireUserId()
@@ -555,7 +572,10 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     fun observeRoom(roomCode: String): Flow<PrivateRoom?> = flow {
-        requireUserId()
+        if (dbOrNull == null || currentUserIdOrNull() == null) {
+            emit(null)
+            return@flow
+        }
         val path = "rooms/$roomCode"
         emitAll(
             db.collection("rooms").document(roomCode)
@@ -571,6 +591,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun toggleRoomReady(room: PrivateRoom, ready: Boolean): Result<Unit> {
+        if (dbOrNull == null) return Result.failure(IllegalStateException(FirebaseGuard.UNAVAILABLE_MESSAGE))
         val roomRef = db.collection("rooms").document(room.roomCode)
         return try {
             val uid = requireUserId()
@@ -596,6 +617,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         allowUndo: Boolean,
         turnTimeSec: Int
     ): Result<Unit> {
+        if (dbOrNull == null) return Result.failure(IllegalStateException(FirebaseGuard.UNAVAILABLE_MESSAGE))
         val roomRef = db.collection("rooms").document(roomCode)
         return try {
             requireUserId()
@@ -617,6 +639,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun startRoomMatch(room: PrivateRoom): Result<String> {
+        if (dbOrNull == null) return Result.failure(IllegalStateException(FirebaseGuard.UNAVAILABLE_MESSAGE))
         val roomRef = db.collection("rooms").document(room.roomCode)
         val matchRef = db.collection("matches").document()
         return try {
@@ -828,7 +851,10 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     fun observeMatch(matchId: String): Flow<OnlineMatch?> = flow {
-        requireUserId()
+        if (dbOrNull == null || currentUserIdOrNull() == null) {
+            emit(null)
+            return@flow
+        }
         val path = "matches/$matchId"
         emitAll(
             db.collection("matches").document(matchId)
@@ -852,6 +878,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         move: QuoridorMove,
         expectedMoveNumber: Int
     ): Result<Unit> {
+        if (dbOrNull == null) return Result.failure(IllegalStateException(FirebaseGuard.UNAVAILABLE_MESSAGE))
         val matchRef = db.collection("matches").document(matchId)
         return try {
             val uid = requireUserId()
@@ -925,6 +952,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun requestUndoOnline(matchId: String): Result<Unit> {
+        if (dbOrNull == null) return Result.failure(IllegalStateException(FirebaseGuard.UNAVAILABLE_MESSAGE))
         val matchRef = db.collection("matches").document(matchId)
         return try {
             val uid = requireUserId()
@@ -945,6 +973,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun respondUndoOnline(matchId: String, accept: Boolean): Result<Unit> {
+        if (dbOrNull == null) return Result.failure(IllegalStateException(FirebaseGuard.UNAVAILABLE_MESSAGE))
         val matchRef = db.collection("matches").document(matchId)
         return try {
             requireUserId()
@@ -993,6 +1022,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun resignOnlineMatch(matchId: String): Result<Unit> {
+        if (dbOrNull == null) return Result.failure(IllegalStateException(FirebaseGuard.UNAVAILABLE_MESSAGE))
         val matchRef = db.collection("matches").document(matchId)
         return try {
             val uid = requireUserId()

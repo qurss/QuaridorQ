@@ -71,7 +71,8 @@ data class UserSettingsEntity(
     val selectedTitleId: String = "title_novice",
     val showEvalBar: Boolean = true,
     val boardFlipped: Boolean = false,
-    val accentPaletteId: String = "GOLD"
+    val accentPaletteId: String = "GOLD",
+    val soundThemeId: String = "WOOD"
 )
 
 @Dao
@@ -100,7 +101,7 @@ interface UserSettingsDao {
 
 @Database(
     entities = [LocalMatchEntity::class, UserSettingsEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class QuoridorDatabase : RoomDatabase() {
@@ -150,6 +151,12 @@ abstract class QuoridorDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_settings ADD COLUMN soundThemeId TEXT NOT NULL DEFAULT 'WOOD'")
+            }
+        }
+
         fun getInstance(context: Context): QuoridorDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -157,7 +164,7 @@ abstract class QuoridorDatabase : RoomDatabase() {
                     QuoridorDatabase::class.java,
                     "quoridor_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(true)
                     .build()
                     .also { INSTANCE = it }
