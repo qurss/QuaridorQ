@@ -36,8 +36,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -65,6 +67,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.audio.SoundCatalog
+import com.example.audio.SoundCue
+import com.example.audio.SoundTheme
 import com.example.data.UserSettingsEntity
 import com.example.game.CosmeticProgress
 import com.example.game.CosmeticRarity
@@ -80,7 +85,8 @@ private enum class CosmeticTab(val labelTr: String) {
     AURAS("Auralar (20)"),
     MOVES("Hareketler (14)"),
     WALLS("Duvarlar (14)"),
-    TITLES("Ünvanlar (14)")
+    TITLES("Ünvanlar (14)"),
+    SOUNDS("Sesler (69)")
 }
 
 private enum class CosmeticFilter(val labelTr: String) {
@@ -100,7 +106,14 @@ fun CosmeticsScreen(
     onSelectAura: (String) -> Unit,
     onSelectMoveAnim: (String) -> Unit,
     onSelectWallEffect: (String) -> Unit,
-    onSelectTitle: (String) -> Unit
+    onSelectTitle: (String) -> Unit,
+    onPreviewFrameSound: (String) -> Unit = {},
+    onPreviewAuraSound: (String) -> Unit = {},
+    onPreviewMoveSound: (String) -> Unit = {},
+    onPreviewWallSound: (String) -> Unit = {},
+    onPreviewTitleSound: (String) -> Unit = {},
+    onSelectSoundTheme: (String) -> Unit = {},
+    onPreviewSoundCue: (SoundCue) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     var selectedTab by remember { mutableStateOf(CosmeticTab.FRAMES) }
@@ -274,21 +287,23 @@ fun CosmeticsScreen(
             }
         }
 
-        // Status Filter Row
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 640.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                CosmeticFilter.entries.forEach { f ->
-                    FilterChip(
-                        selected = selectedFilter == f,
-                        onClick = { selectedFilter = f },
-                        label = { Text(f.labelTr) },
-                        modifier = Modifier.testTag("cosmetic_filter_${f.name.lowercase()}")
-                    )
+        // Status Filter Row (hidden on Sounds tab where all sounds are immediately testable)
+        if (selectedTab != CosmeticTab.SOUNDS) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 640.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CosmeticFilter.entries.forEach { f ->
+                        FilterChip(
+                            selected = selectedFilter == f,
+                            onClick = { selectedFilter = f },
+                            label = { Text(f.labelTr) },
+                            modifier = Modifier.testTag("cosmetic_filter_${f.name.lowercase()}")
+                        )
+                    }
                 }
             }
         }
@@ -320,7 +335,7 @@ fun CosmeticsScreen(
                         },
                         onClick = {
                             previewFrameId = frame.id
-                            if (unlocked) onSelectFrame(frame.id)
+                            if (unlocked) onSelectFrame(frame.id) else onPreviewFrameSound(frame.id)
                         }
                     )
                 }
@@ -368,7 +383,7 @@ fun CosmeticsScreen(
                         onClick = {
                             previewAuraId = aura.id
                             demoPlayTrigger++
-                            if (unlocked) onSelectAura(aura.id)
+                            if (unlocked) onSelectAura(aura.id) else onPreviewAuraSound(aura.id)
                         }
                     )
                 }
@@ -407,7 +422,7 @@ fun CosmeticsScreen(
                         onClick = {
                             previewMoveId = anim.id
                             demoPlayTrigger++
-                            if (unlocked) onSelectMoveAnim(anim.id)
+                            if (unlocked) onSelectMoveAnim(anim.id) else onPreviewMoveSound(anim.id)
                         }
                     )
                 }
@@ -448,7 +463,7 @@ fun CosmeticsScreen(
                         onClick = {
                             previewWallFxId = fx.id
                             demoPlayTrigger++
-                            if (unlocked) onSelectWallEffect(fx.id)
+                            if (unlocked) onSelectWallEffect(fx.id) else onPreviewWallSound(fx.id)
                         }
                     )
                 }
@@ -485,9 +500,214 @@ fun CosmeticsScreen(
                             }
                         },
                         onClick = {
-                            if (unlocked) onSelectTitle(titleOpt.id)
+                            if (unlocked) onSelectTitle(titleOpt.id) else onPreviewTitleSound(titleOpt.id)
                         }
                     )
+                }
+            }
+            CosmeticTab.SOUNDS -> {
+                // 6 Sound Themes Card
+                item(key = "sound_themes_card") {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 640.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.GraphicEq,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "Ses Temaları (6 Paket)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = "Bir paket seçtiğinde tüm oyun hamleleri, butonlar ve bildirimler o tınıyla çalar.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SoundTheme.entries.forEach { theme ->
+                                    val active = settings.soundThemeId == theme.id
+                                    FilterChip(
+                                        selected = active,
+                                        onClick = { onSelectSoundTheme(theme.id) },
+                                        label = { Text(theme.labelTr) },
+                                        modifier = Modifier.testTag("cosmetic_sound_theme_${theme.id.lowercase()}")
+                                    )
+                                }
+                            }
+                            val activeTheme = SoundTheme.fromId(settings.soundThemeId)
+                            Text(
+                                text = "${activeTheme.labelTr}: ${activeTheme.descriptionTr}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+
+                // 20 Aura Signature Sounds
+                item(key = "aura_sounds_header") {
+                    Text(
+                        text = "Aura İmza Sesleri (20 Özel Ses)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 640.dp)
+                            .padding(top = 6.dp)
+                    )
+                }
+
+                items(CosmeticsCatalog.PAWN_AURAS, key = { "snd_${it.id}" }) { aura ->
+                    val snd = SoundCatalog.auraSound(aura.id)
+                    val rarityColor = Color(aura.rarity.colorHex)
+                    val unlocked = CosmeticsCatalog.isAuraUnlocked(aura, progress)
+                    val equipped = settings.selectedPawnAuraId == aura.id
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 640.dp)
+                            .clickable {
+                                previewAuraId = aura.id
+                                demoPlayTrigger++
+                                onPreviewAuraSound(aura.id)
+                            }
+                            .testTag("aura_sound_${aura.id}"),
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (equipped) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            if (equipped) 1.8.dp else 1.dp,
+                            if (equipped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(aura.primaryHex).copy(alpha = 0.25f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.VolumeUp,
+                                    contentDescription = "${aura.titleTr} sesini dinle",
+                                    tint = Color(aura.primaryHex),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = aura.titleTr,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = aura.rarity.labelTr,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = rarityColor,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Text(
+                                    text = snd.soundLabelTr,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = if (equipped) "Aktif" else if (unlocked) "Dinle" else "Önizle",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (equipped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                // 49 Categorized Game & UI Sound Effects Gallery
+                SoundCatalog.GALLERY_CATEGORIES.forEach { category ->
+                    val cues = SoundCatalog.CUES_BY_CATEGORY[category].orEmpty()
+                    item(key = "cue_cat_$category") {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 640.dp),
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "$category (${cues.size})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    cues.forEach { cue ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier
+                                                .clickable { onPreviewSoundCue(cue) }
+                                                .testTag("sound_cue_${cue.name.lowercase()}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.PlayArrow,
+                                                    contentDescription = cue.labelTr,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = cue.labelTr,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

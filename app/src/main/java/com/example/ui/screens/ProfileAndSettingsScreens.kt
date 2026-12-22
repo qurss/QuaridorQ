@@ -415,6 +415,9 @@ fun SettingsScreen(
     onUpdateSettings: ((UserSettingsEntity) -> UserSettingsEntity) -> Unit,
     onApplyLookPreset: (CustomizationCatalog.CuratedLookPreset) -> Unit,
     onTestSound: () -> Unit = {},
+    firebaseStatus: com.example.data.FirebaseConnectionStatus = com.example.data.FirebaseConnectionStatus.Checking,
+    onTestFirebaseConnection: () -> Unit = {},
+    onOpenSoundGallery: () -> Unit = {},
     onClearHistory: () -> Unit
 ) {
     LazyColumn(
@@ -660,7 +663,7 @@ fun SettingsScreen(
                             value = settings.soundVolume,
                             onValueChange = { v -> onUpdateSettings { it.copy(soundVolume = v) } }
                         )
-                        Text("Ses Teması", style = MaterialTheme.typography.labelLarge)
+                        Text("Ses Teması (6 Paket)", style = MaterialTheme.typography.labelLarge)
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -677,13 +680,32 @@ fun SettingsScreen(
                                 )
                             }
                         }
-                        OutlinedButton(
-                            onClick = onTestSound,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("test_sound_button")
+                        val activeSoundTheme = com.example.audio.SoundTheme.fromId(settings.soundThemeId)
+                        Text(
+                            text = "${activeSoundTheme.labelTr}: ${activeSoundTheme.descriptionTr}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Sesi Test Et")
+                            OutlinedButton(
+                                onClick = onTestSound,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("test_sound_button")
+                            ) {
+                                Text("Sesi Test Et")
+                            }
+                            OutlinedButton(
+                                onClick = onOpenSoundGallery,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("open_sound_gallery_button")
+                            ) {
+                                Text("Aura & Sesler")
+                            }
                         }
                     }
                 }
@@ -715,6 +737,55 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Yerel Maç Geçmişini Temizle")
+                }
+            }
+        }
+
+        // Live Firebase Connection Diagnostics & Recovery
+        item {
+            SettingsSectionCard(title = "Bulut ve Firebase Bağlantısı") {
+                val dotColor = when (firebaseStatus) {
+                    is com.example.data.FirebaseConnectionStatus.Connected,
+                    is com.example.data.FirebaseConnectionStatus.ReadySignedOut -> Color(0xFF38C69A)
+                    is com.example.data.FirebaseConnectionStatus.Checking -> MaterialTheme.colorScheme.primary
+                    else -> Color(0xFFFF6B7A)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Text(
+                        text = firebaseStatus.titleTr,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = firebaseStatus.detailTr,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = onTestFirebaseConnection,
+                    enabled = firebaseStatus !is com.example.data.FirebaseConnectionStatus.Checking,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("test_firebase_button")
+                ) {
+                    Text(
+                        if (firebaseStatus is com.example.data.FirebaseConnectionStatus.Checking) {
+                            "Kontrol Ediliyor…"
+                        } else {
+                            "Bağlantıyı Test Et"
+                        }
+                    )
                 }
             }
         }

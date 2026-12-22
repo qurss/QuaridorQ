@@ -58,14 +58,31 @@ fun handleFirestoreError(
 fun formatTurkishFirestoreError(error: Throwable?): String {
     val msg = error?.message ?: ""
     return when {
-        msg.contains("Quota exceeded", ignoreCase = true) ->
+        msg.contains("Firebase yapılandırması eksik", ignoreCase = true) ||
+            msg.contains("Default FirebaseApp is not initialized", ignoreCase = true) ->
+            FirebaseGuard.UNAVAILABLE_MESSAGE
+        msg.contains("Quota exceeded", ignoreCase = true) ||
+            msg.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ->
             "Günlük ücretsiz veritabanı kotasına ulaşıldı. Kota yarın yenilenecektir."
         msg.contains("PERMISSION_DENIED", ignoreCase = true) ->
             "Bu işlem için yetkiniz bulunmuyor. Lütfen Google hesabınızla tekrar giriş yapın."
-        msg.contains("UNAVAILABLE", ignoreCase = true) ->
+        msg.contains("UNAUTHENTICATED", ignoreCase = true) ->
+            "Oturumunuz sona ermiş olabilir. Lütfen tekrar Google ile giriş yapın."
+        msg.contains("DEADLINE_EXCEEDED", ignoreCase = true) ||
+            msg.contains("Timed out", ignoreCase = true) ->
+            "Sunucu yanıt vermedi (zaman aşımı). İnternet bağlantınızı kontrol edip tekrar deneyin."
+        msg.contains("UNAVAILABLE", ignoreCase = true) ||
+            msg.contains("Unable to resolve host", ignoreCase = true) ||
+            msg.contains("NetworkError", ignoreCase = true) ->
             "Sunucuya şu an ulaşılamıyor. İnternet bağlantınızı kontrol edin."
+        msg.contains("NOT_FOUND", ignoreCase = true) ->
+            "Aranan kayıt veya oda bulunamadı."
         msg.contains("ALREADY_EXISTS", ignoreCase = true) ->
             "Bu kayıt zaten mevcut."
+        msg.contains("FAILED_PRECONDITION", ignoreCase = true) ->
+            "Sunucu ön koşulu sağlanamadı. Lütfen daha sonra tekrar deneyin."
+        msg.contains("CANCELLED", ignoreCase = true) ->
+            "Bağlantı işlemi iptal edildi."
         msg.isNotBlank() -> msg
         else -> "Beklenmeyen bir bağlantı hatası oluştu."
     }

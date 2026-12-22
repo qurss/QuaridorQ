@@ -12,14 +12,17 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.security.SecureRandom
 
 class FirestoreRepository(
@@ -72,6 +75,58 @@ class FirestoreRepository(
         }
     }
 
+    private suspend fun <T> withTransientRetry(
+        maxAttempts: Int = 2,
+        initialDelayMs: Long = 350L,
+        block: suspend () -> T
+    ): T {
+        var attempt = 0
+        var delayMs = initialDelayMs
+        while (true) {
+            try {
+                return block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: FirebaseFirestoreException) {
+                val transient = e.code == FirebaseFirestoreException.Code.UNAVAILABLE ||
+                    e.code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED
+                attempt++
+                if (!transient || attempt >= maxAttempts) throw e
+                delay(delayMs)
+                delayMs *= 2
+            }
+        }
+    }
+
+    suspend fun checkConnection(context: Context): FirebaseConnectionStatus {
+        val base = FirebaseGuard.diagnose(context)
+        if (base !is FirebaseConnectionStatus.Connected) {
+            return base
+        }
+        val uid = currentUserIdOrNull() ?: return FirebaseConnectionStatus.ReadySignedOut
+        val dbRef = dbOrNull ?: return FirebaseConnectionStatus.MissingConfig
+        val startMs = System.currentTimeMillis()
+        return try {
+            val result = withTimeoutOrNull(8_000L) {
+                dbRef.collection("users").document(uid).get(Source.SERVER).await()
+            }
+            if (result == null) {
+                FirebaseConnectionStatus.Error("Sunucuya 8 saniyede ulaşılamadı. İnternet bağlantınızı kontrol edin.")
+            } else {
+                val latency = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+                val userLabel = auth?.currentUser?.displayName
+                    ?: auth?.currentUser?.email
+                    ?: "Oyuncu"
+                FirebaseConnectionStatus.Connected(latency, userLabel)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, "users/$uid")
+            FirebaseConnectionStatus.Error(formatTurkishFirestoreError(e))
+        }
+    }
+
     // --- Profile & Username ---
 
     suspend fun ensureProfileExists(displayNameFallback: String): Result<UserProfile> {
@@ -79,7 +134,7 @@ class FirestoreRepository(
         val userRef = db.collection("users").document(uid)
         val lbRef = db.collection("leaderboard").document(uid)
         return try {
-            val snap = userRef.get().await()
+            val snap = withTransientRetry { userRef.get().await() }
             if (snap.exists()) {
                 val profile = snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 if (profile != null) {
@@ -96,7 +151,7 @@ class FirestoreRepository(
                 "userId" to uid,
                 "username" to candidate,
                 "usernameLower" to lower,
-                "avatarId" to "avatar_walnut_pawn",
+                "avatarId" to "avatar_brass_crown",
                 "bio" to "Quoridor oyuncusu",
                 "elo" to EloSystem.STARTING_ELO.toLong(),
                 "wins" to 0L,
@@ -106,9 +161,9 @@ class FirestoreRepository(
                 "league" to LeagueTier.fromElo(EloSystem.STARTING_ELO).titleTr,
                 "achievements" to emptyList<String>(),
                 "boardThemeId" to "WALNUT_IVORY",
-                "uiThemeMode" to "LIGHT",
+                "uiThemeMode" to "DARK",
                 "pawnStyleId" to "CLASSIC_TURNED",
-                "wallStyleId" to "WALNUT_BRASS",
+                "wallStyleId" to "ALTIN_BARIYER",
                 "soundEnabled" to true,
                 "publicProfileVisible" to true,
                 "allowFriendInvites" to true,
@@ -118,7 +173,7 @@ class FirestoreRepository(
             val lbMap = mapOf(
                 "userId" to uid,
                 "username" to candidate,
-                "avatarId" to "avatar_walnut_pawn",
+                "avatarId" to "avatar_brass_crown",
                 "elo" to EloSystem.STARTING_ELO.toLong(),
                 "weeklyDelta" to 0L,
                 "wins" to 0L,
@@ -128,20 +183,22 @@ class FirestoreRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
 
-            db.runBatch { batch ->
-                batch.set(userRef, profileMap)
-                batch.set(lbRef, lbMap)
-                batch.set(
-                    lockRef,
-                    mapOf(
-                        "userId" to uid,
-                        "username" to candidate,
-                        "createdAt" to FieldValue.serverTimestamp()
+            withTransientRetry {
+                db.runBatch { batch ->
+                    batch.set(userRef, profileMap)
+                    batch.set(lbRef, lbMap)
+                    batch.set(
+                        lockRef,
+                        mapOf(
+                            "userId" to uid,
+                            "username" to candidate,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                )
-            }.await()
+                }.await()
+            }
 
-            val created = userRef.get().await()
+            val created = withTransientRetry { userRef.get().await() }
                 .toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 ?: UserProfile(userId = uid, username = candidate, usernameLower = lower)
             Result.success(created)
@@ -268,6 +325,13 @@ class FirestoreRepository(
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                // Profile doc is still being created; ignore quietly instead of failing UX
+                return Result.success(Unit)
+            }
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)

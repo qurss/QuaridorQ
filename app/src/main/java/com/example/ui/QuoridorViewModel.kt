@@ -39,6 +39,8 @@ import com.example.game.Wall
 import com.example.game.WallOrientation
 import com.example.game.WallValidationResult
 import com.example.game.turkishMessage
+import com.example.audio.SoundCue
+import com.example.data.FirebaseConnectionStatus
 import com.example.data.FirebaseGuard
 import com.example.ui.components.InputMode
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -170,6 +172,9 @@ class QuoridorViewModel(
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
+    private val _firebaseStatus = MutableStateFlow<FirebaseConnectionStatus>(FirebaseConnectionStatus.Checking)
+    val firebaseStatus: StateFlow<FirebaseConnectionStatus> = _firebaseStatus.asStateFlow()
+
     private val _gameUi = MutableStateFlow(GameUiState())
     val gameUi: StateFlow<GameUiState> = _gameUi.asStateFlow()
 
@@ -191,6 +196,7 @@ class QuoridorViewModel(
                 soundManager.soundVolume = resolved.soundVolume
                 soundManager.hapticsEnabled = resolved.hapticsEnabled
                 soundManager.soundThemeId = resolved.soundThemeId
+                soundManager.equippedAuraId = resolved.selectedPawnAuraId
             }
         }
         viewModelScope.launch {
@@ -199,34 +205,34 @@ class QuoridorViewModel(
     }
 
     fun enterLobby() {
-        soundManager.playButtonClick()
+        soundManager.playSheetOpen()
         _showEntryScreen.value = false
     }
 
     fun returnToEntryScreen() {
-        soundManager.playButtonClick()
+        soundManager.playSheetClose()
         _overlayScreen.value = AppOverlayScreen.None
         _showEntryScreen.value = true
     }
 
     fun selectTab(tab: MainTab) {
-        soundManager.playButtonClick()
+        soundManager.playTabSelect(tab.ordinal)
         _selectedTab.value = tab
     }
 
     fun navigateOverlay(screen: AppOverlayScreen) {
-        soundManager.playButtonClick()
+        soundManager.playSheetOpen()
         _overlayScreen.value = screen
     }
 
     fun openCustomMatch(initialInfiniteWalls: Boolean = false) {
-        soundManager.playButtonClick()
+        soundManager.playSheetOpen()
         _customInitialInfinite.value = initialInfiniteWalls
         _overlayScreen.value = AppOverlayScreen.CustomMatch
     }
 
     fun applyLookPreset(preset: com.example.ui.theme.CustomizationCatalog.CuratedLookPreset) {
-        soundManager.playButtonClick()
+        soundManager.playThemeApply()
         updateSettings {
             it.copy(
                 uiThemeMode = preset.uiThemeMode,
@@ -241,7 +247,7 @@ class QuoridorViewModel(
     }
 
     fun closeOverlay() {
-        soundManager.playButtonClick()
+        soundManager.playSheetClose()
         if (_overlayScreen.value is AppOverlayScreen.ActiveGame) {
             timerJob?.cancel()
             heartbeatJob?.cancel()
@@ -381,15 +387,52 @@ class QuoridorViewModel(
         }
     }
 
+    fun refreshFirebaseStatus(context: Context) {
+        _firebaseStatus.value = FirebaseGuard.diagnose(context)
+    }
+
+    fun testFirebaseConnection(context: Context) {
+        soundManager.playButtonClick()
+        _firebaseStatus.value = FirebaseConnectionStatus.Checking
+        viewModelScope.launch {
+            val status = cloudRepo.checkConnection(context)
+            _firebaseStatus.value = status
+            if (status.isHealthy) {
+                soundManager.playConnectionOk()
+            } else {
+                soundManager.playConnectionError()
+            }
+            showMessage("${status.titleTr}: ${status.detailTr}")
+        }
+    }
+
     // --- Settings Persistence ---
 
     fun updateSettings(transform: (UserSettingsEntity) -> UserSettingsEntity) {
-        val updated = transform(_settings.value)
+        val prev = _settings.value
+        val updated = transform(prev)
         _settings.value = updated
         soundManager.soundEnabled = updated.soundEnabled
         soundManager.soundVolume = updated.soundVolume
         soundManager.hapticsEnabled = updated.hapticsEnabled
         soundManager.soundThemeId = updated.soundThemeId
+        soundManager.equippedAuraId = updated.selectedPawnAuraId
+        // Distinct toggle feedback for switches
+        val toggledBool: Boolean? = when {
+            prev.hapticsEnabled != updated.hapticsEnabled -> updated.hapticsEnabled
+            prev.animationsEnabled != updated.animationsEnabled -> updated.animationsEnabled
+            prev.visualEffectsEnabled != updated.visualEffectsEnabled -> updated.visualEffectsEnabled
+            prev.lowPerformanceMode != updated.lowPerformanceMode -> updated.lowPerformanceMode
+            prev.showValidMoves != updated.showValidMoves -> updated.showValidMoves
+            prev.showEvalBar != updated.showEvalBar -> updated.showEvalBar
+            prev.notificationsEnabled != updated.notificationsEnabled -> updated.notificationsEnabled
+            prev.allowFriendInvites != updated.allowFriendInvites -> updated.allowFriendInvites
+            prev.publicProfileVisible != updated.publicProfileVisible -> updated.publicProfileVisible
+            else -> null
+        }
+        if (toggledBool != null) {
+            soundManager.playToggle(toggledBool)
+        }
         viewModelScope.launch {
             localRepo.saveSettings(updated)
             if (!_currentUserId.value.isNullOrBlank()) {
@@ -402,11 +445,42 @@ class QuoridorViewModel(
         soundManager.playTestPreview()
     }
 
+    fun playAuraPreview(auraId: String) {
+        soundManager.playAuraSignature(auraId)
+    }
+
+    fun playFramePreview(frameId: String) {
+        val item = CosmeticsCatalog.profileFrame(frameId)
+        soundManager.playRarityChime(item.rarity, isTitle = false)
+    }
+
+    fun playMoveAnimPreview(animId: String) {
+        soundManager.playMoveAnimPreview(animId)
+    }
+
+    fun playWallEffectPreview(effectId: String) {
+        soundManager.playWallEffectPreview(effectId)
+    }
+
+    fun playTitlePreview(titleId: String) {
+        val item = CosmeticsCatalog.playerTitle(titleId)
+        soundManager.playRarityChime(item.rarity, isTitle = true)
+    }
+
+    fun playSoundCuePreview(cue: SoundCue) {
+        soundManager.playCue(cue)
+    }
+
     fun onEmotePlayed() {
         soundManager.playEmote()
     }
 
+    fun onCodeCopied() {
+        soundManager.playCopyCode()
+    }
+
     fun clearLocalHistory() {
+        soundManager.playWallCancel()
         viewModelScope.launch {
             localRepo.clearLocalHistory()
             showMessage("Yerel maç geçmişi temizlendi.")
@@ -414,16 +488,18 @@ class QuoridorViewModel(
     }
 
     fun toggleBoardFlip() {
-        soundManager.playButtonClick()
+        soundManager.playBoardFlip()
         updateSettings { it.copy(boardFlipped = !it.boardFlipped) }
     }
 
     fun toggleSoundMuted() {
-        updateSettings { it.copy(soundEnabled = !it.soundEnabled) }
+        val nextEnabled = !_settings.value.soundEnabled
+        updateSettings { it.copy(soundEnabled = nextEnabled) }
+        if (nextEnabled) soundManager.playToggle(true)
     }
 
     fun toggleShortestPathHint() {
-        soundManager.playButtonClick()
+        soundManager.playPathToggle()
         updateSettings { it.copy(showShortestPathHint = !it.showShortestPathHint) }
     }
 
@@ -449,10 +525,11 @@ class QuoridorViewModel(
         val item = CosmeticsCatalog.profileFrame(id)
         val prog = currentCosmeticProgress()
         if (!CosmeticsCatalog.isFrameUnlocked(item, prog)) {
+            soundManager.playInvalidMove()
             showMessage("${item.titleTr} kilitli: ${item.requirement.shortRequirementText()}")
             return
         }
-        soundManager.playButtonClick()
+        soundManager.playRarityChime(item.rarity, isTitle = false)
         updateSettings { it.copy(selectedProfileFrameId = item.id) }
         showMessage("Çerçeve seçildi: ${item.titleTr}")
     }
@@ -461,10 +538,11 @@ class QuoridorViewModel(
         val item = CosmeticsCatalog.pawnAura(id)
         val prog = currentCosmeticProgress()
         if (!CosmeticsCatalog.isAuraUnlocked(item, prog)) {
+            soundManager.playInvalidMove()
             showMessage("${item.titleTr} kilitli: ${item.requirement.shortRequirementText()}")
             return
         }
-        soundManager.playButtonClick()
+        soundManager.playAuraSignature(item.id)
         updateSettings { it.copy(selectedPawnAuraId = item.id) }
         showMessage("Piyon aurası seçildi: ${item.titleTr}")
     }
@@ -473,10 +551,11 @@ class QuoridorViewModel(
         val item = CosmeticsCatalog.moveAnim(id)
         val prog = currentCosmeticProgress()
         if (!CosmeticsCatalog.isMoveAnimUnlocked(item, prog)) {
+            soundManager.playInvalidMove()
             showMessage("${item.titleTr} kilitli: ${item.requirement.shortRequirementText()}")
             return
         }
-        soundManager.playButtonClick()
+        soundManager.playMoveAnimPreview(item.id)
         updateSettings { it.copy(selectedMoveAnimId = item.id) }
         showMessage("Hareket animasyonu seçildi: ${item.titleTr}")
     }
@@ -485,10 +564,11 @@ class QuoridorViewModel(
         val item = CosmeticsCatalog.wallEffect(id)
         val prog = currentCosmeticProgress()
         if (!CosmeticsCatalog.isWallEffectUnlocked(item, prog)) {
+            soundManager.playInvalidMove()
             showMessage("${item.titleTr} kilitli: ${item.requirement.shortRequirementText()}")
             return
         }
-        soundManager.playButtonClick()
+        soundManager.playWallEffectPreview(item.id)
         updateSettings { it.copy(selectedWallEffectId = item.id) }
         showMessage("Duvar efekti seçildi: ${item.titleTr}")
     }
@@ -497,10 +577,11 @@ class QuoridorViewModel(
         val item = CosmeticsCatalog.playerTitle(id)
         val prog = currentCosmeticProgress()
         if (!CosmeticsCatalog.isTitleUnlocked(item, prog)) {
+            soundManager.playInvalidMove()
             showMessage("${item.titleTr} kilitli: ${item.requirement.shortRequirementText()}")
             return
         }
-        soundManager.playButtonClick()
+        soundManager.playRarityChime(item.rarity, isTitle = true)
         updateSettings { it.copy(selectedTitleId = item.id) }
         showMessage("Ünvan seçildi: ${item.titleTr}")
     }
@@ -527,10 +608,11 @@ class QuoridorViewModel(
                 dailyQuestClaimedCsv = DailyQuestCatalog.encodeClaimed(claimedSet + questId)
             )
             localRepo.saveSettings(updated)
-            soundManager.playUnlock()
             if (nextLevel > prevLevel) {
+                soundManager.playLevelUp()
                 showMessage("+${def.rewardXp} XP! Tebrikler, Seviye $nextLevel oldunuz!")
             } else {
+                soundManager.playQuestClaim()
                 showMessage("Görev ödülü alındı: +${def.rewardXp} XP")
             }
         }
@@ -558,12 +640,14 @@ class QuoridorViewModel(
             localRepo.saveSettings(updated)
             val nextCosm = currentCosmeticProgress(updated, _userProfile.value)
             val unlockedCosm = CosmeticsCatalog.newlyUnlockedTitles(prevCosm, nextCosm)
-            soundManager.playUnlock()
             if (unlockedCosm.isNotEmpty()) {
+                soundManager.playUnlock()
                 showMessage("Bulmaca çözüldü! +$xpGain XP • Açıldı: ${unlockedCosm.joinToString(", ")}")
             } else if (firstTime) {
+                soundManager.playPuzzleSolved()
                 showMessage("Bulmaca çözüldü! +${puzzle.rewardXp} XP")
             } else {
+                soundManager.playPuzzleStep()
                 showMessage("Bulmaca tekrar doğru çözüldü!")
             }
         }
@@ -595,7 +679,7 @@ class QuoridorViewModel(
             tournamentRoundLabel = round.titleTr
         )
         _overlayScreen.value = AppOverlayScreen.ActiveGame
-        soundManager.playMatchStart()
+        soundManager.playTournamentStart()
         startTurnTimer()
     }
 
@@ -648,8 +732,14 @@ class QuoridorViewModel(
         val profile = _userProfile.value ?: return
         viewModelScope.launch {
             cloudRepo.sendFriendRequest(profile, target)
-                .onSuccess { showMessage("${target.username} oyuncusuna arkadaşlık isteği gönderildi.") }
-                .onFailure { err -> showMessage(formatTurkishFirestoreError(err)) }
+                .onSuccess {
+                    soundManager.playSocialPing()
+                    showMessage("${target.username} oyuncusuna arkadaşlık isteği gönderildi.")
+                }
+                .onFailure { err ->
+                    soundManager.playConnectionError()
+                    showMessage(formatTurkishFirestoreError(err))
+                }
         }
     }
 
@@ -658,6 +748,7 @@ class QuoridorViewModel(
         viewModelScope.launch {
             cloudRepo.respondFriendRequest(request, accept, profile)
                 .onSuccess {
+                    if (accept) soundManager.playSocialPing() else soundManager.playWallCancel()
                     showMessage(if (accept) "${request.fromUsername} arkadaş listenize eklendi." else "İstek reddedildi.")
                 }
                 .onFailure { err -> showMessage(formatTurkishFirestoreError(err)) }
@@ -667,7 +758,10 @@ class QuoridorViewModel(
     fun removeFriend(friend: FriendRecord) {
         viewModelScope.launch {
             cloudRepo.removeFriend(friend.friendUid)
-                .onSuccess { showMessage("${friend.username} arkadaş listesinden çıkarıldı.") }
+                .onSuccess {
+                    soundManager.playWallCancel()
+                    showMessage("${friend.username} arkadaş listesinden çıkarıldı.")
+                }
                 .onFailure { err -> showMessage(formatTurkishFirestoreError(err)) }
         }
     }
@@ -676,6 +770,7 @@ class QuoridorViewModel(
 
     fun startMatchmaking(playerCount: Int, ranked: Boolean) {
         val profile = _userProfile.value ?: run {
+            soundManager.playInvalidMove()
             showMessage("Çevrimiçi eşleşme için Google ile giriş yapın.")
             return
         }
@@ -683,10 +778,14 @@ class QuoridorViewModel(
             cloudRepo.enterMatchmakingQueue(profile, playerCount, ranked)
                 .onSuccess { matchId ->
                     if (matchId != null) {
+                        soundManager.playMatchFound()
                         openOnlineMatch(matchId)
+                    } else {
+                        soundManager.playSocialPing()
                     }
                 }
                 .onFailure { err ->
+                    soundManager.playConnectionError()
                     showMessage(formatTurkishFirestoreError(err))
                 }
         }
@@ -977,9 +1076,13 @@ class QuoridorViewModel(
                     } else emptyList()
 
                     val prevMoveCount = _gameUi.value.gameState.moveNumber
+                    val prevTurnIndex = _gameUi.value.gameState.currentPlayerIndex
                     if (finalState.moveNumber > prevMoveCount) {
                         val lastNotation = match.moves.lastOrNull() ?: ""
                         if (lastNotation.startsWith("W:")) soundManager.playWallPlace() else soundManager.playPawnMove()
+                        if (!finalState.isFinished && finalState.currentPlayerIndex != prevTurnIndex) {
+                            if (finalState.currentPlayerIndex == myIdx) soundManager.playYourTurn() else soundManager.playOpponentTurn()
+                        }
                     }
 
                     _gameUi.update { prev ->
@@ -1064,7 +1167,7 @@ class QuoridorViewModel(
     // --- Interactive Controls ---
 
     fun setInputMode(mode: InputMode) {
-        soundManager.playModeSwitch()
+        soundManager.playModeSwitch(isWallMode = mode == InputMode.WALL)
         _gameUi.update {
             it.copy(
                 inputMode = mode,
@@ -1124,7 +1227,7 @@ class QuoridorViewModel(
             if (validation != WallValidationResult.VALID) {
                 soundManager.playInvalidMove()
             } else {
-                soundManager.playButtonClick()
+                soundManager.playWallPreview()
             }
             _gameUi.update {
                 it.copy(
@@ -1150,6 +1253,7 @@ class QuoridorViewModel(
     }
 
     fun clearPreviewWall() {
+        soundManager.playWallCancel()
         _gameUi.update { it.copy(previewWall = null, previewWallValidation = null, statusBanner = null) }
     }
 
@@ -1181,6 +1285,7 @@ class QuoridorViewModel(
     fun requestHint() {
         val ui = _gameUi.value
         if (ui.ranked || ui.mode == GameMode.ONLINE_MATCH || !ui.gameState.rules.allowHints || ui.gameState.isFinished || ui.isAiThinking) {
+            soundManager.playInvalidMove()
             showMessage("Bu maç modunda ipucu devre dışı.")
             return
         }
@@ -1189,7 +1294,7 @@ class QuoridorViewModel(
                 QuoridorAi.suggestHint(ui.gameState)
             }
             if (hint != null) {
-                soundManager.playButtonClick()
+                soundManager.playHint()
                 _gameUi.update {
                     it.copy(
                         hintMove = hint,
@@ -1257,6 +1362,7 @@ class QuoridorViewModel(
         if (ui.gameState.isFinished) return
         if (ui.mode == GameMode.ONLINE_MATCH || ui.mode == GameMode.PRIVATE_ROOM) {
             val matchId = ui.onlineMatchId ?: return
+            soundManager.playResign()
             viewModelScope.launch {
                 cloudRepo.resignOnlineMatch(matchId)
                     .onFailure { err -> showMessage(formatTurkishFirestoreError(err)) }
@@ -1265,6 +1371,7 @@ class QuoridorViewModel(
         }
         aiJob?.cancel()
         timerJob?.cancel()
+        soundManager.playResign()
         val resigned = QuoridorEngine.resignPlayer(ui.gameState, ui.gameState.currentPlayerIndex)
         _gameUi.update {
             it.copy(
@@ -1277,6 +1384,7 @@ class QuoridorViewModel(
     }
 
     fun enterAnalysisReplay() {
+        soundManager.playSheetOpen()
         val ui = _gameUi.value
         val notations = ui.gameState.moveHistory.map { it.notation }
         _gameUi.update {
@@ -1292,6 +1400,9 @@ class QuoridorViewModel(
     fun scrubReplay(index: Int) {
         val ui = _gameUi.value
         val target = index.coerceIn(0, ui.replayMoveNotations.size)
+        if (target != ui.replayMoveIndex) {
+            soundManager.playReplayTick()
+        }
         val rebuilt = QuoridorEngine.replay(
             playerCount = ui.gameState.playerCount,
             playerNames = ui.gameState.playerNames,
@@ -1439,6 +1550,7 @@ class QuoridorViewModel(
                     soundManager.playLowTimeTick(nextSec)
                 }
                 if (nextSec == 0 && (cur.mode == GameMode.AI || cur.mode == GameMode.TOURNAMENT || cur.mode == GameMode.CUSTOM) && cur.gameState.currentPlayerIndex !in cur.botIndices) {
+                    soundManager.playTimeout()
                     showMessage("Süre doldu! Otomatik en iyi güvenli hamle uygulandı.")
                     val fallback = QuoridorEngine.getValidPawnMoves(cur.gameState).firstOrNull()
                     if (fallback != null) executeMove(QuoridorMove.PawnMove(fallback))
@@ -1453,8 +1565,13 @@ class QuoridorViewModel(
             is QuoridorMove.PlaceWall -> soundManager.playWallPlace()
             is QuoridorMove.PawnMove -> {
                 val from = prevState.currentPlayer.position
-                val dist = kotlin.math.abs(move.target.row - from.row) + kotlin.math.abs(move.target.col - from.col)
-                if (dist >= 2) soundManager.playJumpMove() else soundManager.playPawnMove()
+                val dr = kotlin.math.abs(move.target.row - from.row)
+                val dc = kotlin.math.abs(move.target.col - from.col)
+                when {
+                    dr >= 1 && dc >= 1 -> soundManager.playDiagonalJump()
+                    dr + dc >= 2 -> soundManager.playJumpMove()
+                    else -> soundManager.playPawnMove()
+                }
             }
         }
     }
@@ -1570,6 +1687,7 @@ class QuoridorViewModel(
                     if (playedRound >= TournamentCatalog.ROUNDS.lastIndex) {
                         nextCups += 1
                         nextRound = 0
+                        soundManager.playTournamentWin()
                         showMessage("Büyük Turnuva Kupası'nı kazandınız! (+$xpGain XP)")
                     } else {
                         nextRound = playedRound + 1
@@ -1634,6 +1752,11 @@ class QuoridorViewModel(
                     leveledUpTo = if (nextLevel > prevLevel) nextLevel else null,
                     newCosmeticsUnlocked = newlyUnlockedCosmetics
                 )
+            }
+            if (nextLevel > prevLevel) {
+                soundManager.playLevelUp()
+            } else if (newlyUnlockedCosmetics.isNotEmpty()) {
+                soundManager.playUnlock()
             }
             if (newlyUnlockedCosmetics.isNotEmpty()) {
                 showMessage("Yeni koleksiyon açıldı: ${newlyUnlockedCosmetics.joinToString(", ")}")

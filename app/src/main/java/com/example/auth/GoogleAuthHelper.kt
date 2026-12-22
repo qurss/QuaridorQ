@@ -147,7 +147,22 @@ fun launchGoogleSignIn(
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onError(e.localizedMessage ?: "Google ile giriş yapılamadı.")
+            val raw = e.message.orEmpty()
+            val friendly = when {
+                raw.contains("NoCredential", ignoreCase = true) ||
+                    e.javaClass.simpleName.contains("NoCredential") ->
+                    "Bu cihazda kayıtlı Google hesabı bulunamadı. Telefon ayarlarından bir Google hesabı ekleyin."
+                raw.contains("10:", ignoreCase = true) ||
+                    raw.contains("DEVELOPER_ERROR", ignoreCase = true) ||
+                    raw.contains("SHA-1", ignoreCase = true) ->
+                    "Bu APK'nın imza anahtarı (SHA-1) Firebase'e kayıtlı değil. Debug keystore SHA-1 anahtarını Firebase Console'a ekleyin."
+                raw.contains("network", ignoreCase = true) ||
+                    raw.contains("Unable to resolve", ignoreCase = true) ->
+                    "İnternet bağlantısı yok. Bağlantınızı kontrol edip tekrar deneyin."
+                raw.isNotBlank() -> raw
+                else -> "Google ile giriş yapılamadı."
+            }
+            onError(friendly)
         }
     }
 }

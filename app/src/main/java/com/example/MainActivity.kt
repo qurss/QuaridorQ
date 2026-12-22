@@ -109,6 +109,7 @@ fun QuoridorRootApp(vm: QuoridorViewModel) {
     val searchError by vm.searchError.collectAsStateWithLifecycle()
     val gameUi by vm.gameUi.collectAsStateWithLifecycle()
     val snackbarMsg by vm.snackbarMessage.collectAsStateWithLifecycle()
+    val firebaseStatus by vm.firebaseStatus.collectAsStateWithLifecycle()
 
     // Observe Firebase Auth state & silently restore previously authorized Google session
     DisposableEffect(Unit) {
@@ -122,6 +123,7 @@ fun QuoridorRootApp(vm: QuoridorViewModel) {
     }
 
     LaunchedEffect(Unit) {
+        vm.refreshFirebaseStatus(context)
         attemptSilentGoogleSignIn(
             context = context,
             credentialManager = credentialManager,
@@ -129,8 +131,11 @@ fun QuoridorRootApp(vm: QuoridorViewModel) {
             onSuccess = {
                 val u = FirebaseGuard.safeAuth(context)?.currentUser
                 vm.onAuthStateChanged(u?.uid, u?.displayName)
+                vm.refreshFirebaseStatus(context)
             },
-            onUnauthenticated = {}
+            onUnauthenticated = {
+                vm.refreshFirebaseStatus(context)
+            }
         )
     }
 
@@ -144,6 +149,7 @@ fun QuoridorRootApp(vm: QuoridorViewModel) {
     val onAuthSuccess: () -> Unit = {
         val u = FirebaseGuard.safeAuth(context)?.currentUser
         vm.onAuthStateChanged(u?.uid, u?.displayName)
+        vm.refreshFirebaseStatus(context)
         vm.enterLobby()
         vm.showMessage("Google hesabınızla giriş yapıldı.")
     }
@@ -261,7 +267,10 @@ fun QuoridorRootApp(vm: QuoridorViewModel) {
                                 onUpdateRoomSettings = { c, u, t -> vm.updateRoomSettings(c, u, t) },
                                 onInviteFriend = { f -> vm.inviteFriendToRoom(f) },
                                 onStartMatch = { vm.startRoomMatch() },
-                                onCopyMessage = { msg -> vm.showMessage(msg) },
+                                onCopyMessage = { msg ->
+                                    vm.onCodeCopied()
+                                    vm.showMessage(msg)
+                                },
                                 onAuthSuccess = onAuthSuccess,
                                 onAuthError = onAuthError
                             )
@@ -307,7 +316,17 @@ fun QuoridorRootApp(vm: QuoridorViewModel) {
                                 onSelectAura = { vm.selectPawnAura(it) },
                                 onSelectMoveAnim = { vm.selectMoveAnim(it) },
                                 onSelectWallEffect = { vm.selectWallEffect(it) },
-                                onSelectTitle = { vm.selectPlayerTitle(it) }
+                                onSelectTitle = { vm.selectPlayerTitle(it) },
+                                onPreviewFrameSound = { vm.playFramePreview(it) },
+                                onPreviewAuraSound = { vm.playAuraPreview(it) },
+                                onPreviewMoveSound = { vm.playMoveAnimPreview(it) },
+                                onPreviewWallSound = { vm.playWallEffectPreview(it) },
+                                onPreviewTitleSound = { vm.playTitlePreview(it) },
+                                onSelectSoundTheme = { id ->
+                                    vm.updateSettings { it.copy(soundThemeId = id) }
+                                    vm.testSoundPreview()
+                                },
+                                onPreviewSoundCue = { vm.playSoundCuePreview(it) }
                             )
                         }
                         AppOverlayScreen.ActiveGame -> {
@@ -439,6 +458,9 @@ fun QuoridorRootApp(vm: QuoridorViewModel) {
                                     onUpdateSettings = { vm.updateSettings(it) },
                                     onApplyLookPreset = { vm.applyLookPreset(it) },
                                     onTestSound = { vm.testSoundPreview() },
+                                    firebaseStatus = firebaseStatus,
+                                    onTestFirebaseConnection = { vm.testFirebaseConnection(context) },
+                                    onOpenSoundGallery = { vm.navigateOverlay(AppOverlayScreen.Cosmetics) },
                                     onClearHistory = { vm.clearLocalHistory() }
                                 )
                             }
