@@ -61,11 +61,14 @@ jobs:
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            echo "google-services.json GitHub Secret ile olusturuldu."
+            if command -v python3 >/dev/null 2>&1; then
+              python3 -m json.tool app/google-services.json >/dev/null || { echo "HATA: GOOGLE_SERVICES_JSON secret gecerli JSON degil!"; exit 1; }
+            fi
+            echo "google-services.json GitHub Secret ile olusturuldu ve dogrulandi."
           elif [ -f app/google-services.json ]; then
             echo "google-services.json depoda mevcut."
           else
-            echo "UYARI: google-services.json yok; uygulama cevrimdisi/misafir modunda calisacak."
+            echo "UYARI: GOOGLE_SERVICES_JSON secret tanimli degil; APK cevrimdisi/misafir modunda derlenecek."
           fi
 
       - name: APK derle (assembleDebug)

@@ -159,8 +159,11 @@ fun QuoridorRootApp(vm: QuoridorViewModel) {
         vm.showMessage("Google hesabınızla giriş yapıldı.")
     }
     val onAuthError: (String) -> Unit = { msg ->
-        entryAuthError = msg
-        vm.showMessage(msg)
+        if (showEntry) {
+            entryAuthError = msg
+        } else {
+            vm.showMessage(msg)
+        }
     }
 
     if (showEntry) {
@@ -169,6 +172,7 @@ fun QuoridorRootApp(vm: QuoridorViewModel) {
             lowPerformanceMode = settings.lowPerformanceMode,
             authErrorMessage = entryAuthError,
             snackbarHostState = snackbarHostState,
+            onDismissError = { entryAuthError = null },
             onContinueSignedIn = {
                 entryAuthError = null
                 vm.enterLobby()
