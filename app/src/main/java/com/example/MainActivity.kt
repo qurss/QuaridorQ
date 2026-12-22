@@ -26,8 +26,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -146,21 +148,35 @@ fun QuoridorRootApp(vm: QuoridorViewModel) {
         }
     }
 
+    var entryAuthError by remember { mutableStateOf<String?>(null) }
+
     val onAuthSuccess: () -> Unit = {
+        entryAuthError = null
         val u = FirebaseGuard.safeAuth(context)?.currentUser
         vm.onAuthStateChanged(u?.uid, u?.displayName)
         vm.refreshFirebaseStatus(context)
         vm.enterLobby()
         vm.showMessage("Google hesabınızla giriş yapıldı.")
     }
-    val onAuthError: (String) -> Unit = { msg -> vm.showMessage(msg) }
+    val onAuthError: (String) -> Unit = { msg ->
+        entryAuthError = msg
+        vm.showMessage(msg)
+    }
 
     if (showEntry) {
         EntryLoginScreen(
             userProfile = userProfile,
             lowPerformanceMode = settings.lowPerformanceMode,
-            onContinueSignedIn = { vm.enterLobby() },
-            onPlayAsGuest = { vm.enterLobby() },
+            authErrorMessage = entryAuthError,
+            snackbarHostState = snackbarHostState,
+            onContinueSignedIn = {
+                entryAuthError = null
+                vm.enterLobby()
+            },
+            onPlayAsGuest = {
+                entryAuthError = null
+                vm.enterLobby()
+            },
             onAuthSuccess = onAuthSuccess,
             onAuthError = onAuthError
         )

@@ -32,9 +32,15 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Imzalama anahtarini (debug.keystore) hazirla
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -f debug.keystore.base64 ]; then
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > debug.keystore
+            echo "debug.keystore GitHub Secret ile olusturuldu."
+          elif [ -f debug.keystore.base64 ]; then
             tr -d '\n\r ' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "debug.keystore depo dosyasindan olusturuldu."
           elif [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
               -keystore debug.keystore \
@@ -45,7 +51,9 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+            echo "UYARI: Rastgele debug.keystore olusturuldu. Google ile giris icin DEBUG_KEYSTORE_BASE64 secret ekleyin veya asagidaki SHA-1 anahtarini Firebase Console'a kaydedin."
           fi
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -E "SHA1:|SHA256:" || true
 
       - name: Firebase yapilandirmasini (google-services.json) hazirla
         env:

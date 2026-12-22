@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Button
@@ -35,6 +36,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,6 +65,8 @@ import kotlin.random.Random
 fun EntryLoginScreen(
     userProfile: UserProfile?,
     lowPerformanceMode: Boolean,
+    authErrorMessage: String? = null,
+    snackbarHostState: SnackbarHostState? = null,
     onContinueSignedIn: () -> Unit,
     onPlayAsGuest: () -> Unit,
     onAuthSuccess: () -> Unit,
@@ -202,6 +207,33 @@ fun EntryLoginScreen(
                                 )
                             }
                         } else {
+                            if (!authErrorMessage.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0x559E2A2B),
+                                    border = BorderStroke(1.dp, Color(0xAAFF7A7A)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ErrorOutline,
+                                            contentDescription = null,
+                                            tint = Color(0xFFFFB4B4),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = authErrorMessage,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFFFFE5E5)
+                                        )
+                                    }
+                                }
+                            }
+
                             GoogleSignInButton(
                                 label = "Google ile Giriş Yap",
                                 onSuccess = onAuthSuccess,
@@ -243,6 +275,16 @@ fun EntryLoginScreen(
                     }
                 }
             }
+        }
+
+        if (snackbarHostState != null) {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            )
         }
     }
 }
